@@ -33,11 +33,24 @@ rar 为只读(专有格式无法创建)。
 - `Sources/ZipBox` —— SwiftUI 界面
 - `Sources/zbcli` —— 引擎命令行测试工具(list/extract/create/test)
 
-## 构建
+## 自包含分发
+
+构建产物 ZipBox.app **内嵌全部运行时**(libarchive 系 5 个 dylib 进 `Contents/Frameworks`,
+7zz/unar/lsar 进 `Contents/Helpers`),目标机器**不需要 Homebrew、不需要装任何东西**。
+构建脚本自检:bundle 内出现任何 `/opt/homebrew` 残留引用即失败;内嵌二进制逐个过无网络门禁。
+已用 sandbox-exec 屏蔽 /opt/homebrew 实测:app 正常启动、引擎正常工作。
+
+发给朋友时注意:
+- 仅支持 Apple Silicon(M 系芯片)Mac,macOS 14+
+- app 是 ad-hoc 签名(没花 99 美元/年买 Apple 开发者证书做公证),对方首次打开会被
+  Gatekeeper 拦:**右键 app → 打开**,或到「系统设置 → 隐私与安全性」点「仍要打开」
+- 7-Zip(LGPL)与 The Unarchiver/unar(LGPL)以独立可执行文件形式内嵌,符合其开源许可
+
+## 构建(开发机)
 
 ```bash
-./scripts/build-app.sh     # 产出 ZipBox.app(含无网络门禁 + ad-hoc 签名)
+./scripts/build-app.sh     # 产出自包含 ZipBox.app(门禁 + 内嵌 + 签名)
 ./scripts/smoke.sh         # 引擎冒烟矩阵(39 项)
 ```
 
-依赖:macOS 14+、Command Line Tools、`brew install libarchive sevenzip unar`。
+开发依赖:macOS 14+、Command Line Tools、`brew install libarchive sevenzip unar`(仅构建机需要)。

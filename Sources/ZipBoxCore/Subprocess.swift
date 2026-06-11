@@ -64,7 +64,12 @@ enum Subprocess {
     }
 
     static func findBinary(_ names: [String]) -> String? {
-        let dirs = ["/opt/homebrew/bin", "/usr/local/bin"]
+        // 优先用 app bundle 内嵌的助手(自包含分发,无需 Homebrew),
+        // 其次才回退到 Homebrew 路径(开发环境)
+        var dirs: [String] = []
+        let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers").path
+        dirs.append(helpers)
+        dirs += ["/opt/homebrew/bin", "/usr/local/bin"]
         for d in dirs {
             for n in names {
                 let p = d + "/" + n
