@@ -26,10 +26,10 @@ struct Welcome: View {
         .background(
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8]))
-                .foregroundStyle(Color.secondary.opacity(0.25))
+                .foregroundStyle(Color.secondary.opacity(0.3))
                 .padding(20)
         )
-        .background(Color(white: 0.98))
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -39,7 +39,7 @@ struct Chrome<C: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Rectangle().fill(Color(white: 0.93))
+                Rectangle().fill(Color(nsColor: NSColor(white: 0.17, alpha: 1)))
                 HStack(spacing: 8) {
                     Circle().fill(Color(red: 1, green: 0.37, blue: 0.35)).frame(width: 12, height: 12)
                     Circle().fill(Color(red: 1, green: 0.74, blue: 0.18)).frame(width: 12, height: 12)
@@ -52,18 +52,19 @@ struct Chrome<C: View>: View {
             content
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.black.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.12)))
     }
 }
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "screenshot.png"
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
+app.appearance = NSAppearance(named: .darkAqua)   // 深色模式,匹配真实运行外观
 
 MainActor.assumeIsolated {
     let view = Chrome { Welcome().frame(width: 900, height: 540) }
         .frame(width: 900, height: 578)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
     let r = ImageRenderer(content: view)
     r.scale = 2
     guard let img = r.nsImage,
