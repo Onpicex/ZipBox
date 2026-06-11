@@ -13,8 +13,6 @@ struct ZipBoxApp: App {
         .defaultSize(width: 920, height: 560)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("新建窗口") { OpenWindowBridge.shared.openArchive?(URL(fileURLWithPath: "/dev/null")) }
-                    .hidden()
                 Button("打开归档…") {
                     let panel = NSOpenPanel()
                     panel.canChooseFiles = true
@@ -22,7 +20,7 @@ struct ZipBoxApp: App {
                     panel.allowsMultipleSelection = true
                     panel.message = "选择要打开的归档文件"
                     if panel.runModal() == .OK {
-                        for u in panel.urls { OpenWindowBridge.shared.openArchive?(u) }
+                        OpenCoordinator.shared.openMany(panel.urls)
                     }
                 }
                 .keyboardShortcut("o")
@@ -34,7 +32,7 @@ struct ZipBoxApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor in
-            for u in urls { OpenWindowBridge.shared.openArchive?(u) }
+            OpenCoordinator.shared.openMany(urls)
         }
     }
 
@@ -60,9 +58,11 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            OpenWindowBridge.shared.openArchive = { openWindow(value: $0) }
-            if let u = initialURL, u.path != "/dev/null" {
-                model.open(u)
+            OpenCoordinator.shared.openWindowAction = { openWindow(value: $0) }
+            if let u = initialURL {
+                model.open(u)                              // 经 openWindow 打开的额外窗口
+            } else {
+                OpenCoordinator.shared.registerEmpty(model) // 启动默认空窗口:登记以便复用
             }
         }
         .sheet(item: $model.passwordPrompt) { prompt in

@@ -82,10 +82,38 @@ final class CancelFlag: @unchecked Sendable {
     }
 }
 
-/// 跨窗口桥:AppDelegate 收到 Finder 的"打开文件"请求后,借最近注册的 openWindow 开新窗
+/// 打开协调器:把 Finder/菜单 的"打开归档"请求路由到窗口。
+/// 关键:启动时 SwiftUI 会自动建一个空的欢迎窗口;打开文件时应**复用**这个空窗口,
+/// 而不是再开新窗(否则会出现"一个空窗 + 一个归档窗"两个窗口)。
 @MainActor
-final class OpenWindowBridge {
-    static let shared = OpenWindowBridge()
-    var openArchive: ((URL) -> Void)?
-    var pendingCreateItems: [URL]? = nil
+final class OpenCoordinator {
+    static let shared = OpenCoordinator()
+
+    /// 由 ContentView 注入的 SwiftUI openWindow(value:) 动作,用于开"额外"窗口
+    var openWindowAction: ((URL) -> Void)?
+    /// 当前那个尚未载入归档的空窗口模型(弱引用)
+    private weak var emptyModel: ArchiveModel?
+    /// 窗口还没就绪时先缓存待打开的归档(冷启动 race)
+    private var pending: [URL] = []
+
+    /// 空窗口出现时登记自己,并消费此前缓存的待打开项
+    func registerEmpty(_ model: ArchiveModel) {
+        emptyModel = model
+        guard !pending.isEmpty else { return }
+        let urls = pending
+        pending = []
+        urls.forEach { open($0) }
+    }
+
+    func open(_ url: URL) {
+        if let m = emptyModel, m.url == nil {
+            m.open(url)                 // 复用空窗口
+        } else if let ow = openWindowAction {
+            ow(url)                     // 已有归档窗口 → 开新窗
+        } else {
+            pending.append(url)         // 窗口尚未就绪,排队
+        }
+    }
+
+    func openMany(_ urls: [URL]) { urls.forEach { open($0) } }
 }
