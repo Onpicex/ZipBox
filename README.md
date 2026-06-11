@@ -4,6 +4,8 @@
 
 > 仅支持 Apple Silicon(M 系)Mac,macOS 14+。
 
+![ZipBox 界面](docs/screenshot.png)
+
 ## 下载安装
 
 到 [Releases](../../releases) 下载最新的 `ZipBox.app.zip`,解压后把 `ZipBox.app` 拖进
