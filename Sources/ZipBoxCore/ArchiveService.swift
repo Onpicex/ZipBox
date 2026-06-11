@@ -40,8 +40,10 @@ public enum ArchiveService {
                                      destination: destination, progress: progress)
                 return
             case "rar":
-                try Rar.extract(url: url, password: password,
-                                include: include.map(Array.init),
+                // unar 不会展开目录参数,把选中目录摊平成具体文件路径
+                let files = include == nil ? nil
+                    : selected.filter { !$0.isDirectory }.map(\.path)
+                try Rar.extract(url: url, password: password, include: files,
                                 destination: destination,
                                 totalEntries: selected.count, progress: progress)
                 return
@@ -63,8 +65,9 @@ public enum ArchiveService {
                                          include: include.map(Array.init),
                                          destination: destination, progress: progress)
                 case "rar":
-                    try Rar.extract(url: url, password: password,
-                                    include: include.map(Array.init),
+                    let files = include == nil ? nil
+                        : selected.filter { !$0.isDirectory }.map(\.path)
+                    try Rar.extract(url: url, password: password, include: files,
                                     destination: destination,
                                     totalEntries: selected.count, progress: progress)
                 default: throw err
