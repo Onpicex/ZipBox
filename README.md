@@ -2,6 +2,16 @@
 
 本地离线归档管理器(macOS),功能对标 BetterZip 的核心三件套:**浏览、压缩/解压、加密/解密**。
 
+> 仅支持 Apple Silicon(M 系)Mac,macOS 14+。
+
+## 下载安装
+
+到 [Releases](../../releases) 下载最新的 `ZipBox.app.zip`,解压后把 `ZipBox.app` 拖进
+「应用程序」或放桌面即可。app 自包含,**无需安装 Homebrew 或任何依赖**。
+
+首次打开会被 macOS Gatekeeper 拦(应用未做苹果公证):**右键 app → 打开**,
+或到「系统设置 → 隐私与安全性」点「仍要打开」,之后正常双击。
+
 ## 硬性安全承诺:零联网
 
 - 全部代码不含任何网络 API;构建脚本内置「无网络门禁」(`scripts/check-no-network.sh`),
@@ -54,3 +64,10 @@ rar 为只读(专有格式无法创建)。
 ```
 
 开发依赖:macOS 14+、Command Line Tools、`brew install libarchive sevenzip unar`(仅构建机需要)。
+
+## 许可证
+
+ZipBox 自身源代码:**MIT**(见 `LICENSE`)。
+
+发布的 `ZipBox.app` 内嵌的第三方组件(libarchive / 7-Zip / The Unarchiver)
+各自遵循其原始许可证(BSD / LGPL),署名与义务见 `THIRD-PARTY-NOTICES.md`。
