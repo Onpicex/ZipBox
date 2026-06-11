@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -59,6 +60,16 @@ func loadFileURLs(from providers: [NSItemProvider], completion: @escaping ([URL]
 /// 在 Finder 中显示
 func revealInFinder(_ url: URL) {
     NSWorkspace.shared.activateFileViewerSelecting([url])
+}
+
+/// 给(从不可信归档解压出的)文件打隔离标记,使系统按"网络下载"对待:
+/// 双击未签名 .app / 脚本时 Gatekeeper 会拦截或警告,而非静默执行。
+func markQuarantine(_ url: URL) {
+    let props: [String: Any] = [
+        kLSQuarantineAgentNameKey as String: "ZipBox",
+        kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String,
+    ]
+    try? (url as NSURL).setResourceValue(props, forKey: .quarantinePropertiesKey)
 }
 
 /// 线程安全取消标志

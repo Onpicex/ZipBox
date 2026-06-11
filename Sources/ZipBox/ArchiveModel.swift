@@ -205,6 +205,8 @@ final class ArchiveModel: ObservableObject {
         } done: { _ in
             let f = tmp.appendingPathComponent(path)
             if FileManager.default.fileExists(atPath: f.path) {
+                // 不可信来源:打隔离标记后再交给系统打开,恢复 Gatekeeper 防护
+                markQuarantine(f)
                 NSWorkspace.shared.open(f)
             }
         }

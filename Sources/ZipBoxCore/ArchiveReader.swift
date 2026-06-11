@@ -51,6 +51,14 @@ public enum ArchiveReader {
         archive_write_disk_set_options(disk, flags)
         archive_write_disk_set_standard_lookup(disk)
 
+        // 压缩炸弹/磁盘填满防护:不允许写入量逼近目标卷可用空间。
+        // 留 512MB 余量,既挡住"几 KB 炸出几十 GB"的攻击,也避免合法大解压把盘写死。
+        let freeBudget: Int64 = {
+            let vals = try? destination.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            let avail = Int64(vals?.volumeAvailableCapacityForImportantUsage ?? 0)
+            return avail > 0 ? max(0, avail - 512 * 1024 * 1024) : Int64.max
+        }()
+
         var done: Int64 = 0
         var e: OpaquePointer? = nil
         while true {
@@ -67,13 +75,15 @@ public enum ArchiveReader {
 
             let target = destination.appendingPathComponent(rel).path
             target.withCString { archive_entry_copy_pathname(e, $0) }
-            // 硬链接目标也要重定位到解压目录内
+            // 硬链接目标也要重定位到解压目录内;目标不安全(含 .. 或绝对路径)直接跳过该条目,
+            // 不能原样透传——否则可能在解压目录外建立硬链接指向受害者敏感文件。
             if let hl = archive_entry_hardlink(e) {
-                let hlPath = Charset.decode(hl)
-                if let hlRel = PathSanitizer.sanitize(hlPath) {
-                    destination.appendingPathComponent(hlRel).path
-                        .withCString { archive_entry_copy_hardlink(e, $0) }
+                guard let hlRel = PathSanitizer.sanitize(Charset.decode(hl)) else {
+                    archive_read_data_skip(a)
+                    continue
                 }
+                destination.appendingPathComponent(hlRel).path
+                    .withCString { archive_entry_copy_hardlink(e, $0) }
             }
 
             let wr = archive_write_header(disk, e)
@@ -90,6 +100,9 @@ public enum ArchiveReader {
                     let dw = archive_write_data_block(disk, buff, size, offset)
                     if dw < Int(ARCHIVE_WARN) { throw ZBError.writeError(errString(disk, "写出 \(rel) 失败")) }
                     done += Int64(size)
+                    if done > freeBudget {
+                        throw ZBError.readError("解压内容异常膨胀,已中止以保护磁盘(疑似压缩炸弹)")
+                    }
                     if let progress, !progress(done, totalBytes, rel) { throw ZBError.cancelled }
                 }
             }

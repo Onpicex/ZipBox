@@ -13,7 +13,7 @@ public enum Rar {
         guard let bin = lsarPath else { throw ZBError.helperMissing("unar") }
         var args = ["-j"]
         if let p = password, !p.isEmpty { args += ["-p", p] }
-        args.append(url.path)
+        args += ["--", url.path]   // -- 终止选项解析,防归档路径被当选项
         let r = try Subprocess.run(bin, args)
         try checkTextForPasswordError(r.stdout + r.stderr, password: password)
 
@@ -56,7 +56,9 @@ public enum Rar {
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         var args = ["-D", "-f", "-o", destination.path]   // -D 不建外层目录,-f 覆盖
         if let p = password, !p.isEmpty { args += ["-p", p] }
-        args.append(url.path)
+        // 安全关键:`--` 之后全部按位置参数解析。否则归档内以 - 开头的成员名
+        // (随 include 透传给 unar)会被 unar 当成选项 → 参数注入(已实测可触发)。
+        args += ["--", url.path]
         if let include, !include.isEmpty { args += include }
 
         // unar 每解一个文件输出一行,用行数估进度
