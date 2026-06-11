@@ -34,7 +34,7 @@ public enum ArchiveWriter {
         }
 
         var done: Int64 = 0
-        var buf = [UInt8](repeating: 0, count: 512 * 1024)
+        let buf = [UInt8](repeating: 0, count: 512 * 1024)
         for item in plan.files {
             let attrs = try fm.attributesOfItem(atPath: item.fsURL.path)
             let type = attrs[.type] as? FileAttributeType

@@ -86,7 +86,7 @@ for h in "$HELPERS"/*; do bundle_deps "$h"; done
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/ZipBox" 2>/dev/null || true
 
 # 自检:bundle 内不允许再出现任何 /opt/homebrew 引用
-LEFT=$(find "$APP" -type f \( -perm +111 -o -name '*.dylib' \) -exec otool -L {} + 2>/dev/null | grep -c '/opt/homebrew' || true)
+LEFT=$(find "$APP" -type f \( -perm -111 -o -name '*.dylib' \) -exec otool -L {} + 2>/dev/null | grep -c '/opt/homebrew' || true)
 if [[ "$LEFT" -gt 0 ]]; then
     echo "❌ 仍有 $LEFT 处 /opt/homebrew 引用未内嵌"; exit 1
 fi

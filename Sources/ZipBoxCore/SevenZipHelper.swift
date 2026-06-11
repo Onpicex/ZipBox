@@ -10,12 +10,20 @@ public enum SevenZip {
         return b
     }
 
+    /// 解压/列举/测试时把密码经 stdin 喂给 7zz(prompt 模式读一行),不落 argv。
+    /// 不带 -p 时 7zz 遇加密档会提示并从 stdin 读取(已实测;捆绑固定版本行为已钉死)。
+    private static func readStdin(_ password: String?) -> Data? {
+        guard let p = password, !p.isEmpty else { return nil }
+        return Data((p + "\n").utf8)
+    }
+
     // MARK: - 列目录(-slt 结构化输出)
 
     public static func list(url: URL, password: String?) throws -> ZBListing {
         let bin = try requireBinary()
-        let args = ["l", "-slt", "-ba", "-p\(password ?? "")", "--", url.path]
-        let r = try Subprocess.run(bin, args)
+        // 密码经 stdin,不进 argv
+        let args = ["l", "-slt", "-ba", "--", url.path]
+        let r = try Subprocess.run(bin, args, stdinData: readStdin(password))
         if r.exitCode != 0 { throw classifyFailure(r, password: password) }
 
         var entries: [ZBEntry] = []
@@ -42,12 +50,13 @@ public enum SevenZip {
 
         for line in r.stdout.components(separatedBy: "\n") {
             let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty { flush(); continue }
+            if t.isEmpty { flush(); try ZBLimits.checkEntryCount(entries.count); continue }
             if let eq = t.range(of: " = ") {
                 cur[String(t[..<eq.lowerBound])] = String(t[eq.upperBound...])
             }
         }
         flush()
+        try ZBLimits.checkEntryCount(entries.count)
         return ZBListing(entries: entries, engine: "7zz", hasEncryptedEntries: anyEnc)
     }
 
@@ -57,8 +66,8 @@ public enum SevenZip {
                                destination: URL, progress: ZBProgress?) throws {
         let bin = try requireBinary()
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        var args = ["x", "-o\(destination.path)", "-y",
-                    "-p\(password ?? "")", "-bsp1", "-bso0", "--", url.path]
+        // 密码经 stdin,不进 argv
+        var args = ["x", "-o\(destination.path)", "-y", "-bsp1", "-bso0", "--", url.path]
         if let include, !include.isEmpty {
             // -- 之后按归档内路径选择;@ 开头的名字会被 7zz 当 listfile,极罕见,直接拒绝
             if include.contains(where: { $0.hasPrefix("@") }) {
@@ -66,7 +75,8 @@ public enum SevenZip {
             }
             args += include
         }
-        let r = try Subprocess.run(bin, args, onStdoutChunk: progressParser(progress))
+        let r = try Subprocess.run(bin, args, stdinData: readStdin(password),
+                                   onStdoutChunk: progressParser(progress))
         if r.exitCode != 0 { throw classifyFailure(r, password: password) }
     }
 
@@ -86,16 +96,18 @@ public enum SevenZip {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         var args = ["a", tmp.path, "-t7z", "-mx\(max(0, min(9, level)))", "-y", "-bsp1", "-bso0"]
+        var stdin: Data? = nil
         if let p = password, !p.isEmpty {
-            args += ["-p\(p)", "-mhe=on"]   // -mhe=on 连文件名一起加密
+            // -p 不带值触发 prompt 模式:从 stdin 读"密码"+"确认密码"两行,不落 argv
+            args += ["-p", "-mhe=on"]       // -mhe=on 连文件名一起加密
+            stdin = Data((p + "\n" + p + "\n").utf8)
         }
         if names.contains(where: { $0.hasPrefix("@") }) {
             throw ZBError.unsupported("包含以 @ 开头的文件名,7zz 无法安全处理")
         }
         args += ["--"] + names
-        let r = try Subprocess.run(bin, args,
-                                   cwd: URL(fileURLWithPath: parent),
-                                   onStdoutChunk: progressParser(progress))
+        let r = try Subprocess.run(bin, args, cwd: URL(fileURLWithPath: parent),
+                                   stdinData: stdin, onStdoutChunk: progressParser(progress))
         if r.exitCode != 0 { throw classifyFailure(r, password: password) }
 
         let fm = FileManager.default
@@ -107,7 +119,8 @@ public enum SevenZip {
 
     public static func test(url: URL, password: String?) throws {
         let bin = try requireBinary()
-        let r = try Subprocess.run(bin, ["t", "-p\(password ?? "")", "-y", "-bso0", "--", url.path])
+        let r = try Subprocess.run(bin, ["t", "-y", "-bso0", "--", url.path],
+                                   stdinData: readStdin(password))
         if r.exitCode != 0 { throw classifyFailure(r, password: password) }
     }
 
@@ -131,8 +144,14 @@ public enum SevenZip {
 
     private static func classifyFailure(_ r: Subprocess.Result, password: String?) -> ZBError {
         let all = (r.stdout + "\n" + r.stderr).lowercased()
-        if all.contains("wrong password") || all.contains("cannot open encrypted") {
-            return (password?.isEmpty ?? true) ? .passwordRequired : .wrongPassword
+        let noPassword = password?.isEmpty ?? true
+        // "break signaled":加密档在密码 prompt 处读到 stdin EOF(即我们没提供密码)→ 需要密码
+        if noPassword && all.contains("break signaled") {
+            return .passwordRequired
+        }
+        if all.contains("wrong password") || all.contains("cannot open encrypted")
+            || all.contains("break signaled") {
+            return noPassword ? .passwordRequired : .wrongPassword
         }
         let detail = r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
         return .readError(detail.isEmpty ? "7zz 退出码 \(r.exitCode)" : detail)

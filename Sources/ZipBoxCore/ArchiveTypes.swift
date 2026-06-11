@@ -71,17 +71,37 @@ public enum ZBError: Error, LocalizedError {
         case .passwordRequired: return "归档已加密,需要密码"
         case .wrongPassword: return "密码错误"
         case .helperMissing(let t): return "缺少外挂工具 \(t),请运行: brew install \(t == "7zz" ? "sevenzip" : "unar")"
-        case .readError(let m): return "读取失败: \(m)"
-        case .writeError(let m): return "写入失败: \(m)"
+        case .readError(let m): return "读取失败: \(ZBError.redact(m))"
+        case .writeError(let m): return "写入失败: \(ZBError.redact(m))"
         case .cancelled: return "操作已取消"
-        case .unsupported(let m): return m
+        case .unsupported(let m): return ZBError.redact(m)
         }
+    }
+
+    /// 外挂/libarchive 的原始报错常含绝对路径。展示给用户前把用户主目录、/var/folders
+    /// 临时目录等替换为占位符,避免在截图/日志里泄露本机路径结构。
+    static func redact(_ s: String) -> String {
+        var r = s
+        let home = NSHomeDirectory()
+        if !home.isEmpty { r = r.replacingOccurrences(of: home, with: "~") }
+        r = r.replacingOccurrences(of: NSTemporaryDirectory(), with: "<临时目录>/")
+        return r
     }
 }
 
 /// 进度回调: (已完成字节, 总字节, 当前文件名) -> 是否继续(false=取消)
 /// 总字节为 0 表示进度未知(外挂引擎部分场景)
 public typealias ZBProgress = (Int64, Int64, String) -> Bool
+
+public enum ZBLimits {
+    /// 列目录条目数上限,防恶意归档用海量条目耗尽内存(DoS)。
+    public static let maxEntries = 5_000_000
+    static func checkEntryCount(_ n: Int) throws {
+        if n > maxEntries {
+            throw ZBError.unsupported("归档条目数超过 \(maxEntries) 上限,已拒绝(疑似恶意构造)")
+        }
+    }
+}
 
 enum Charset {
     /// libarchive 的 mbs 转换依赖进程 locale;默认 "C" 会让非 ASCII 文件名转换失败
@@ -125,8 +145,14 @@ enum Charset {
 }
 
 enum PathSanitizer {
-    /// 清洗归档内路径,防 zip-slip:去掉前导 /、.、空段,出现 .. 即拒绝
+    /// 清洗归档内路径,防 zip-slip:去掉前导 /、.、空段,出现 .. 即拒绝。
+    /// 含控制字符(尤其 NUL)的整条路径直接拒绝——NUL 进 Process.arguments 会让
+    /// Foundation 抛不可捕获的 NSException 直接 abort 整个 app(已实测),
+    /// libarchive 侧 withCString 则会在 NUL 处静默截断造成文件名混淆。
     static func sanitize(_ raw: String) -> String? {
+        if raw.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {
+            return nil
+        }
         let comps = raw.replacingOccurrences(of: "\\", with: "/").split(separator: "/")
         var out: [String] = []
         for c in comps {
@@ -135,6 +161,24 @@ enum PathSanitizer {
             out.append(String(c))
         }
         return out.isEmpty ? nil : out.joined(separator: "/")
+    }
+
+    /// 符号链接目标是否安全:不得为绝对路径,且按相对解析后不得逃出解压根。
+    /// linkRel 是该符号链接自身在归档内的相对路径(用于解析 .. 的相对深度)。
+    static func isSafeSymlinkTarget(_ target: String, linkRel: String) -> Bool {
+        if target.hasPrefix("/") { return false }                 // 绝对路径直接拒绝
+        // 链接所在目录的深度
+        var depth = linkRel.split(separator: "/").count - 1
+        for comp in target.replacingOccurrences(of: "\\", with: "/").split(separator: "/") {
+            if comp == "." || comp.isEmpty { continue }
+            if comp == ".." {
+                depth -= 1
+                if depth < 0 { return false }                     // 逃出解压根
+            } else {
+                depth += 1
+            }
+        }
+        return true
     }
 
     /// include 匹配:精确路径或目录前缀

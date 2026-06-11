@@ -87,6 +87,11 @@ do {
         guard let path = args.first else { fail("缺少归档路径") }
         let n = try ArchiveService.test(url: URL(fileURLWithPath: path), password: password)
         print("测试通过,共 \(n) 个条目")
+    case "selftest-net":
+        let r = ZBSelfTest.networkSandbox()
+        print("禁网沙箱生效: \(r.sandboxApplied)  基线可连: \(r.baselineConnected)")
+        print(r.detail)
+        if !(r.sandboxApplied && r.baselineConnected) { fail("网络自检未通过") }
     default:
         fail("未知子命令 \(cmd)")
     }

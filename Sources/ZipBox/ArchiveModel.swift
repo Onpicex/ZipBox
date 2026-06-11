@@ -48,7 +48,11 @@ final class ArchiveModel: ObservableObject {
 
     /// 当前归档密码,仅保存在内存,退出即失
     private var password: String?
-    private let cancelFlag = CancelFlag()
+    /// 当前进行中操作的取消标志;每次操作独立 new 一个,杜绝"取消上一次误杀下一次"
+    private var currentCancelFlag: CancelFlag?
+    /// 打开代际:每次 open() 自增。异步列目录回调回来时若代际已变(用户切了归档),
+    /// 丢弃陈旧结果,避免覆盖新归档的状态。
+    private var openGeneration = 0
 
     private var dirIndex: [String: [Row]] = [:]
     private var dirSizes: [String: Int64] = [:]
@@ -56,21 +60,25 @@ final class ArchiveModel: ObservableObject {
     // MARK: - 打开 / 列目录
 
     func open(_ archiveURL: URL) {
+        openGeneration += 1
         url = archiveURL
         password = nil
         currentDir = ""
         selection = []
         search = ""
+        listing = nil
         reload()
     }
 
     func reload() {
         guard let url else { return }
+        let gen = openGeneration
         perform(title: "正在读取归档…", showProgress: false) { pwd, _ in
             try ArchiveService.list(url: url, password: pwd)
         } done: { [weak self] listing in
-            self?.listing = listing
-            self?.rebuildIndex(listing)
+            guard let self, self.openGeneration == gen else { return }  // 已切归档,丢弃陈旧结果
+            self.listing = listing
+            self.rebuildIndex(listing)
         }
     }
 
@@ -238,17 +246,17 @@ final class ArchiveModel: ObservableObject {
         }
     }
 
-    func cancelCurrent() { cancelFlag.value = true }
+    func cancelCurrent() { currentCancelFlag?.value = true }
 
     // MARK: - 通用执行器(后台线程 + 密码重试循环)
 
     private func perform<T>(title: String, showProgress: Bool,
                             work: @escaping (String?, ZBProgress?) throws -> T,
                             done: @escaping (T) -> Void) {
-        cancelFlag.value = false
         if showProgress { progress = ProgressState(title: title) }
         let pwd = password
-        let flag = cancelFlag
+        let flag = CancelFlag()   // 本次操作专属
+        currentCancelFlag = flag
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var lastPct = -1

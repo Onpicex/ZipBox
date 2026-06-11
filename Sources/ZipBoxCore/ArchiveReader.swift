@@ -20,6 +20,7 @@ public enum ArchiveReader {
             guard let entry = makeEntry(e) else { archive_read_data_skip(a); continue }
             if entry.encrypted { anyEncrypted = true }
             entries.append(entry)
+            try ZBLimits.checkEntryCount(entries.count)
             archive_read_data_skip(a)
         }
         return ZBListing(entries: entries, engine: "libarchive", hasEncryptedEntries: anyEncrypted)
@@ -71,6 +72,17 @@ public enum ArchiveReader {
                   PathSanitizer.matches(rel, include: include) else {
                 archive_read_data_skip(a)
                 continue
+            }
+
+            // 符号链接目标越界防护:libarchive 的 SECURE_SYMLINKS 已挡住"借符号链接写穿越",
+            // 这里进一步拒绝创建指向解压目录之外(绝对路径或 .. 逃逸)的悬空符号链接,
+            // 避免解压结果里埋下指向受害者敏感文件的链接。
+            if (archive_entry_filetype(e) & 0o170000) == 0o120000,
+               let tgt = archive_entry_symlink(e) {
+                if !PathSanitizer.isSafeSymlinkTarget(Charset.decode(tgt), linkRel: rel) {
+                    archive_read_data_skip(a)
+                    continue
+                }
             }
 
             let target = destination.appendingPathComponent(rel).path

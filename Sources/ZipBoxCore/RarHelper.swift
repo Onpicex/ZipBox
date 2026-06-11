@@ -22,6 +22,7 @@ public enum Rar {
               let contents = obj["lsarContents"] as? [[String: Any]] else {
             throw ZBError.readError("lsar 输出无法解析")
         }
+        try ZBLimits.checkEntryCount(contents.count)
 
         var entries: [ZBEntry] = []
         var anyEnc = false
