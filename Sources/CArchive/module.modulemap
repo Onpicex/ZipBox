@@ -1,0 +1,6 @@
+module CArchive [system] {
+    header "/opt/homebrew/opt/libarchive/include/archive.h"
+    header "/opt/homebrew/opt/libarchive/include/archive_entry.h"
+    link "archive"
+    export *
+}
